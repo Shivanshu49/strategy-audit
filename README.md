@@ -125,7 +125,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: Shivanshu49/strategy-audit@v0.4.1
+      - uses: Shivanshu49/strategy-audit@v0.5.0
         with:
           strategy: my_strategy.py
           data: prices.csv
@@ -154,7 +154,7 @@ Costs: NSE futures, rates as of 2026-12-20 (https://zerodha.com/charges/)
 
 FAIL         Cost stress   total return is -82.2% at 2x costs
 FAIL         Year by year  total return is -28.8% without the best year (2022)
-PASS         Look-ahead    40 signals stay the same when later data is hidden
+PASS         Look-ahead    50 signals stay the same when later data is hidden
 FAIL         Overfitting   Deflated Sharpe Ratio is 0.355, needs over 0.95 (n_trials=3)
 
 Costs and slippage multiplied
@@ -212,7 +212,7 @@ Costs: NSE futures, rates as of 2026-12-20 (https://zerodha.com/charges/)
 
 PASS         Cost stress   total return is +870.3% at 2x costs
 PASS         Year by year  total return is +532.6% without the best year (2023)
-FAIL         Look-ahead    15 of 40 signals change when later data is hidden, first on 2018-12-25
+FAIL         Look-ahead    19 of 50 signals change when later data is hidden, first on 2018-03-09
 PASS         Overfitting   Deflated Sharpe Ratio is 1.000, needs over 0.95 (n_trials=1); set n_trials to the number of versions you tried
 
 Costs and slippage multiplied
@@ -233,13 +233,13 @@ The [bug gallery notebook](https://github.com/Shivanshu49/strategy-audit/blob/ma
 | Bug | Check that catches it | Result | Caught on 40 walks |
 |---|---|---|---|
 | `shift(-1)` | Look-ahead | Caught | 40 |
-| Full-sample z-score | Look-ahead | Caught | 34 |
+| Full-sample z-score | Look-ahead | Caught | 39 |
 | Centered rolling window | Look-ahead | Caught | 40 |
 | `bfill` of a weekly indicator | Look-ahead | Caught | 40 |
+| `bfill` of an indicator's warm-up | Look-ahead | Caught | 40 |
 | Ignoring costs on a high-turnover strategy | Cost stress | Caught | 35 |
 | Best of 200 rules, with `n_trials=200` | Overfitting | Caught | 40 |
 | One lucky year: a filter keeps only the best year | Year by year | Caught | 16 |
-| `bfill` of an indicator's warm-up | None | **Not caught** | 0 |
 | Best of 200 rules, with `n_trials` left at 1 | None | **Not caught** | 15 |
 | Only one year traded, then a good first day in January | None | **Not caught** | See the lucky year row |
 | Survivorship bias | None | **Cannot be detected** | Not tested |
@@ -248,18 +248,26 @@ The [bug gallery notebook](https://github.com/Shivanshu49/strategy-audit/blob/ma
 
 ## Checks
 
-| Check | Fails when | Status |
+| Check | Fails when | Since |
 |---|---|---|
 | Cost stress | The strategy loses money at 2x charges and slippage | v0.1 |
 | Year by year | The profit disappears without the best calendar year | v0.1 |
-| Look-ahead | A past signal changes when later data is hidden | v0.2 (done) |
-| Overfitting | The Deflated Sharpe Ratio is 0.95 or less | v0.2 (done) |
+| Look-ahead | A past signal changes when later data is hidden | v0.2 |
+| Overfitting | The Deflated Sharpe Ratio is 0.95 or less | v0.2 |
 
 A check that has not run is shown as `NOT CHECKED`. It never counts as a pass.
 
-**Look-ahead** picks 40 dates. For each one it hides all later prices, runs the strategy again, and compares that date's signal with the original.
+**Look-ahead** picks 50 dates: 10 in the first 252 bars and 40 after them. For each one it hides all later prices, runs the strategy again, and compares that date's signal with the original. If the strategy raises an error on one of the first 10 dates, the check skips that date, because the strategy can need more bars.
 
 **Overfitting** uses the [Deflated Sharpe Ratio](https://papers.ssrn.com/sol3/papers.cfm?abstract_id=2460551) of Bailey and Lopez de Prado (2014) on daily returns after costs. It is the probability that the true Sharpe ratio is above zero, after allowing for the number of tries, skew and fat tails. `deflated_sharpe(returns, n_trials)` gives the number alone.
+
+If you still have the versions that you tried, give their Sharpe ratios too. The check then uses the real spread between your tries, and not an estimate from one strategy:
+
+```python
+tries = [make_crossover(fast, slow) for fast in (10, 20, 50) for slow in (100, 200)]
+sharpes = [audit(prices, rule(prices)).costs.loc[1, "sharpe"] for rule in tries]
+audit(prices, strategy=tries[0], trial_sharpes=sharpes)
+```
 
 The report also splits results into bull and bear markets. A day is "bull" if the previous close was above its 200-day average. This split is for information and does not affect the result.
 
@@ -306,12 +314,16 @@ NSE futures are the default. A position held into a new month also pays for one 
 ```python
 from dataclasses import replace
 from datetime import date
-from strategy_audit import MCX_FUTURES, FuturesCosts, audit
+from strategy_audit import MCX_FUTURES, NSE_FUTURES, FuturesCosts, audit
 
 audit(prices, strategy=crossover, costs=MCX_FUTURES, slippage=0.0002)
 
 # Gold contracts run for two months
 audit(prices, strategy=crossover, costs=replace(MCX_FUTURES, roll_months=2))
+
+# Real expiry dates, from the one before your first price to the one after your last price
+expiries = (date(2026, 8, 25), date(2026, 9, 29), date(2026, 10, 27))  # and so on
+audit(prices, strategy=crossover, costs=replace(NSE_FUTURES, roll_dates=expiries))
 
 # Your own rates, as fractions of traded value
 my_rates = FuturesCosts(
@@ -324,13 +336,15 @@ my_rates = FuturesCosts(
 audit(prices, strategy=crossover, costs=my_rates)
 ```
 
+If a roll date is missing, `audit` raises an error, because the costs would be too low. It uses `roll_months` to know how far apart the dates must be.
+
 The report shows the name, the date and the source of the rates, so you can see when they are old. If you change a rate with `replace`, change `as_of` and `source` too.
 
 ## Limits
 
 - **A pass does not mean the strategy is good.** It means these checks found no problem. In the notebook, a 50/200-day crossover passes the cost and year checks, but earned 4.1% a year against 6.9% for holding Nifty.
-- **The look-ahead check is a sample.** It tests 40 dates and skips the first 252 bars, so it can miss a rare leak. It always misses a leak that is only at the start, such as `bfill` on a moving average's first values. It also cannot see future data that the function gets from somewhere other than `prices`.
-- **The overfitting check trusts `n_trials`.** If you try 200 rules and leave it at 1, the best rule usually passes: it did on 25 of 40 random walks. The check also estimates how much results vary between tries from this one strategy, not from the tries themselves.
+- **The look-ahead check is a sample.** It tests 50 dates, so it can miss a rare leak. It also cannot see future data that the function gets from somewhere other than `prices`.
+- **The overfitting check trusts `n_trials`.** If you try 200 rules and leave it at 1, the best rule usually passes: it did on 25 of 40 random walks. Without `trial_sharpes`, the check also estimates how much results vary between tries from this one strategy.
 - **The year check asks only if the other years are above zero.** A strategy that trades in one year can pass on a single good day. Its last signal in December earns the first return of January. A filter that kept only the best year passed on 24 of 40 random walks, so read the yearly table too.
 - **It cannot see survivorship bias.** If your data leaves out delisted stocks, no check on prices and signals will show it. You need point-in-time universe data: the stocks you could have traded on each past date.
 - **Today's rates apply to every year.** The question is whether the strategy would survive now, not what it would have paid in 2015.

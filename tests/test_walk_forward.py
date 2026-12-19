@@ -1,3 +1,6 @@
+from dataclasses import replace
+from datetime import date
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -32,6 +35,12 @@ def test_tries_is_the_grid_size():
 def test_fold_count_includes_a_short_last_fold(days, folds):
     result = walk_forward(random_walk(days), crossover, GRID, train=300, test=100)
     assert len(result.folds) == folds
+
+
+def test_missing_roll_date_is_an_error():
+    costs = replace(NSE_FUTURES, roll_dates=(date(2019, 12, 31),))
+    with pytest.raises(ValueError, match="roll date"):
+        walk_forward(random_walk(600), crossover, GRID, train=300, test=100, costs=costs)
 
 
 def test_signals_start_at_the_first_test_bar():

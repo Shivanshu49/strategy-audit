@@ -204,7 +204,7 @@ def test_json_has_null_where_there_is_no_number(run, tmp_path):
 def test_markdown_report(files):
     lines = files["markdown"].splitlines()
     assert lines[0].startswith("## FAIL")
-    assert "| Look-ahead | PASS | 40 signals stay the same when later data is hidden |" in lines
+    assert "| Look-ahead | PASS | 50 signals stay the same when later data is hidden |" in lines
     assert any(line.startswith("| 2x |") for line in lines)
     assert any(line.startswith("| 2019 |") for line in lines)
     assert any(line.startswith("| bull |") for line in lines)

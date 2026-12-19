@@ -20,6 +20,9 @@ class FuturesCosts:
     name: str = "custom"
     as_of: date | None = None  # day the rates were checked
     source: str | None = None  # URL of the rates
+    # Real expiry dates, to use instead of the first bar of the month. Start with the one before
+    # your first price. A missing date is an error; roll_months says how far apart they are.
+    roll_dates: tuple[date, ...] | None = None
 
     def __str__(self) -> str:
         if self.as_of is None:

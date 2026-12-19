@@ -1,13 +1,13 @@
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from itertools import pairwise
 
 import numpy as np
 import pandas as pd
 
-from strategy_audit._checks import look_ahead, overfitting, run_strategy
+from strategy_audit._checks import DAYS_PER_YEAR, look_ahead, overfitting, run_strategy
 from strategy_audit.costs import NSE_FUTURES, FuturesCosts
 
-DAYS_PER_YEAR = 252
 COST_MULTIPLES = [0, 1, 2, 3, 5]
 
 
@@ -54,6 +54,7 @@ def audit(
     *,
     strategy: Callable[[pd.Series], pd.Series] | None = None,
     n_trials: int = 1,
+    trial_sharpes: Sequence[float] | None = None,
 ) -> Report:
     """Audit a strategy from its prices and its signals, its function, or both.
 
@@ -65,12 +66,14 @@ def audit(
     slippage: extra cost per side, as a fraction of traded value (0.0001 = 0.01%).
     strategy: function that takes prices and returns signals. Needed for the look-ahead check.
     n_trials: how many versions you tried before this one. Needed for an honest overfitting check.
+    trial_sharpes: yearly Sharpe ratio after costs of each version you tried, this one included.
+        It makes the overfitting check more exact, and counts as ``n_trials`` if that is lower.
     """
     if signals is None:
         if strategy is None:
             raise ValueError("pass signals or strategy")
         signals = run_strategy(strategy, prices)
-    _validate(prices, signals)
+    _validate(prices, signals, costs)
     if not 0 <= slippage < 1:
         raise ValueError("slippage must be a fraction of traded value: 0.0001 is 0.01%")
     daily = {m: _daily_returns(prices, signals, costs, slippage, m) for m in COST_MULTIPLES}
@@ -99,12 +102,12 @@ def audit(
             f"total return is {rest:+.1%} without the best year ({best})",
         ),
         "Look-ahead": look_ahead(prices, signals, strategy),
-        "Overfitting": overfitting(net, n_trials),
+        "Overfitting": overfitting(net, n_trials, trial_sharpes),
     }
     return Report(cost_table, years, regimes, checks, costs, (1 + net).cumprod())
 
 
-def _validate(prices, signals):
+def _validate(prices, signals, costs):
     if not isinstance(prices.index, pd.DatetimeIndex):
         raise TypeError("prices must have a DatetimeIndex")
     if not prices.index.equals(signals.index):
@@ -115,6 +118,36 @@ def _validate(prices, signals):
         raise ValueError("prices must be at least two positive numbers, with no gaps")
     if np.isinf(signals.astype(float)).any():
         raise ValueError("signals must be finite")
+    if costs.roll_dates is not None:
+        _validate_rolls(prices, costs)
+
+
+def _validate_rolls(prices, costs):
+    """A roll date that is not listed would make the costs too low, so it is an error."""
+    if costs.roll_months < 1:
+        raise ValueError("roll_dates needs roll_months, the number of months between rolls")
+    if not costs.roll_dates:
+        raise ValueError("roll_dates is empty. Leave it out to roll on the first bar of the month")
+    rolls = pd.DatetimeIndex(sorted(costs.roll_dates))
+    start, end = prices.index.tz_localize(None).normalize()[[0, -1]]
+    if start < rolls[0]:
+        raise ValueError(
+            f"prices start on {start.date()}, before the first roll date ({rolls[0].date()}). "
+            "Add the roll date before your first price"
+        )
+    # Monthly expiry dates are 28 to 35 days apart, and a holiday moves one by a day or two.
+    # With one missing, the gap is at least 56 days. 45 is between the two.
+    for before, after in pairwise(rolls):
+        if (after - before).days > 45 * costs.roll_months:
+            raise ValueError(
+                f"a roll date is missing between {before.date()} and {after.date()}. "
+                "If your contracts are that long, set roll_months"
+            )
+    if (end - rolls[-1]).days >= 26 * costs.roll_months:
+        raise ValueError(
+            f"prices end on {end.date()}, too long after the last roll date "
+            f"({rolls[-1].date()}). Add the next roll date, even if it is after your last price"
+        )
 
 
 def _daily_returns(prices, signals, costs, slippage, multiple):
@@ -124,10 +157,14 @@ def _daily_returns(prices, signals, costs, slippage, multiple):
     buy, sell = costs.buy + slippage, costs.sell + slippage
     paid = trade.clip(lower=0) * buy + (-trade).clip(lower=0) * sell
 
-    # ponytail: rolls on the first bar of the month, not on the real expiry date.
-    # Take a list of expiry dates if the exact roll day ever matters.
-    if costs.roll_months:
-        period = (prices.index.year * 12 + prices.index.month - 1) // costs.roll_months
+    # Each bar's contract: it changes on the first bar on or after a roll date. Without dates,
+    # that is the first bar of the month.
+    if costs.roll_dates is not None or costs.roll_months:
+        if costs.roll_dates is not None:
+            days = prices.index.tz_localize(None).normalize()
+            period = pd.DatetimeIndex(sorted(costs.roll_dates)).searchsorted(days, side="right")
+        else:
+            period = (prices.index.year * 12 + prices.index.month - 1) // costs.roll_months
         rolled = np.r_[False, period[1:] != period[:-1]]
         kept = np.minimum(position.abs(), previous.abs()).where(position * previous > 0, 0)
         paid += kept * rolled * (buy + sell)
