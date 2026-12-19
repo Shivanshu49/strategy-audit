@@ -1,6 +1,6 @@
 # strategy-audit
 
-[![CI](https://github.com/Shivanshu49/backtest-audit/actions/workflows/ci.yml/badge.svg)](https://github.com/Shivanshu49/backtest-audit/actions/workflows/ci.yml)
+[![CI](https://github.com/Shivanshu49/strategy-audit/actions/workflows/ci.yml/badge.svg)](https://github.com/Shivanshu49/strategy-audit/actions/workflows/ci.yml)
 
 A lint for trading backtests. Give it prices and signals, and it returns a pass/fail report.
 
@@ -11,7 +11,7 @@ Many backtests look good only because they use future data, ignore costs, depend
 It needs Python 3.11 or later. The only dependency is pandas.
 
 ```
-pip install git+https://github.com/Shivanshu49/backtest-audit
+pip install git+https://github.com/Shivanshu49/strategy-audit
 ```
 
 ## Use
@@ -87,7 +87,7 @@ bull 3222          8.6%   0.56
 bear 1230        -12.8%  -0.49
 ```
 
-The [example notebook](https://github.com/Shivanshu49/backtest-audit/blob/main/examples/nifty_audit.ipynb) has the code for every result on this page.
+The [example notebook](https://github.com/Shivanshu49/strategy-audit/blob/main/examples/nifty_audit.ipynb) has the code for every result on this page.
 
 ## A strategy that cheats
 
@@ -120,7 +120,7 @@ Costs and slippage multiplied
 
 ## Bug gallery
 
-The [bug gallery notebook](https://github.com/Shivanshu49/backtest-audit/blob/main/examples/bug_gallery.ipynb) has the buggy code, the fixed code and both audit results for each bug below. All of them use the same random walk with a small upward drift.
+The [bug gallery notebook](https://github.com/Shivanshu49/strategy-audit/blob/main/examples/bug_gallery.ipynb) has the buggy code, the fixed code and both audit results for each bug below. All of them use the same random walk with a small upward drift.
 
 "Result" is for that walk, where every fixed version passes the same check. I chose the walk for that reason. The last column runs the same buggy code on 40 walks and counts how often the check fails it.
 

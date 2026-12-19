@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "strategy-audit"
-version = "0.2.0"
+version = "0.3.0"
 description = "A lint for trading backtests: look-ahead detection, Deflated Sharpe overfitting check, walk-forward, cost stress test, and NSE/MCX futures charges."
 readme = "README.md"
 license = "MIT"
@@ -30,9 +30,9 @@ dependencies = ["pandas>=2.2.2"]
 example = ["jupyter", "yfinance"]
 
 [project.urls]
-Repository = "https://github.com/Shivanshu49/backtest-audit"
-Issues = "https://github.com/Shivanshu49/backtest-audit/issues"
-"Bug gallery" = "https://github.com/Shivanshu49/backtest-audit/blob/main/examples/bug_gallery.ipynb"
+Repository = "https://github.com/Shivanshu49/strategy-audit"
+Issues = "https://github.com/Shivanshu49/strategy-audit/issues"
+"Bug gallery" = "https://github.com/Shivanshu49/strategy-audit/blob/main/examples/bug_gallery.ipynb"
 
 [tool.hatch.build.targets.sdist]
 exclude = [".github"]
