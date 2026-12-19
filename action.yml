@@ -1,0 +1,85 @@
+name: strategy-audit
+description: Audit a trading backtest for look-ahead, overfitting, costs and one lucky year.
+
+inputs:
+  strategy:
+    description: Python file that defines strategy(prices). The action runs it as code.
+    required: true
+  data:
+    description: CSV file with a date column and a close column, oldest first.
+    required: true
+  costs:
+    description: "Futures charges: nse, mcx or none."
+    default: nse
+  n-trials:
+    description: How many versions you tried. Overrides N_TRIALS in the strategy file.
+    default: ""
+  python-version:
+    description: Python version that runs the audit, 3.11 or later.
+    default: "3.12"
+  fail-on-fail:
+    description: Fail the job if a check fails. An error always fails the job.
+    default: "true"
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      with:
+        python-version: ${{ inputs.python-version }}
+
+    - name: Install strategy-audit
+      shell: bash
+      run: python -m pip install --quiet --disable-pip-version-check "$GITHUB_ACTION_PATH"
+
+    - name: Run the audit
+      id: audit
+      shell: bash
+      # Inputs go through env, so a file name cannot add shell commands.
+      env:
+        STRATEGY: ${{ inputs.strategy }}
+        DATA: ${{ inputs.data }}
+        COSTS: ${{ inputs.costs }}
+        N_TRIALS: ${{ inputs.n-trials }}
+      run: |
+        folder=$(mktemp -d "$RUNNER_TEMP/strategy-audit.XXXXXX")
+        # Artifact names must differ within a workflow run, so use the inputs in the name.
+        name="strategy-audit-$(basename "$STRATEGY" .py)-$(basename "$DATA" .csv)-$COSTS"
+        name="${name//[^A-Za-z0-9._-]/-}.html"
+
+        args=("$STRATEGY" --data "$DATA" --costs "$COSTS")
+        if [ -n "$N_TRIALS" ]; then args+=(--n-trials "$N_TRIALS"); fi
+        code=0
+        strategy-audit run "${args[@]}" --html "$folder/$name" --markdown "$folder/report.md" || code=$?
+
+        # 0 and 1 mean that the audit finished. Without a report, 1 is a crash.
+        if [ "$code" -gt 1 ] || [ ! -f "$folder/report.md" ]; then exit 2; fi
+        cat "$folder/report.md" >> "$GITHUB_STEP_SUMMARY"
+        {
+          echo "code=$code"
+          echo "name=$name"
+          echo "html=$folder/$name"
+        } >> "$GITHUB_OUTPUT"
+
+    - name: Upload the HTML report
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        # Not zipped, so GitHub opens the report in the browser. The file name is then the
+        # artifact name, but overwrite still looks for the old one by "name".
+        archive: false
+        name: ${{ steps.audit.outputs.name }}
+        path: ${{ steps.audit.outputs.html }}
+        overwrite: true
+        if-no-files-found: error
+
+    - name: Set the result
+      shell: bash
+      env:
+        CODE: ${{ steps.audit.outputs.code }}
+        FAIL_ON_FAIL: ${{ inputs.fail-on-fail }}
+      run: |
+        if [ "$CODE" = 1 ] && [ "$FAIL_ON_FAIL" = false ]; then
+          echo "::warning::strategy-audit: a check failed. The job continues because fail-on-fail is false."
+          exit 0
+        fi
+        exit "$CODE"

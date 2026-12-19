@@ -27,3 +27,13 @@ jobs:
       - run: uv run ruff check .
       - run: uv run ruff format --check .
       - run: uv build
+
+  action:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./
+        with:
+          strategy: examples/sample_strategy.py
+          data: examples/sample_prices.csv
+          fail-on-fail: false # the sample prices are a random walk, so checks fail

@@ -26,6 +26,9 @@ classifiers = [
 ]
 dependencies = ["pandas>=2.2.2"]
 
+[project.scripts]
+strategy-audit = "strategy_audit.cli:main"
+
 [project.optional-dependencies]
 example = ["jupyter", "yfinance"]
 

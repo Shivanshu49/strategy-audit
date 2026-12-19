@@ -36,7 +36,107 @@ print(report)
 
 If you have signals but no function, use `audit(prices, signals)`. The look-ahead check then shows `NOT CHECKED`, because it has to run the strategy again.
 
-Daily and intraday bars both work. You can also use the results in code: `report.passed`, `report.checks`, `report.costs`, `report.years`, `report.regimes` and `report.rates`. In a test suite, `assert report.passed` is enough.
+Daily and intraday bars both work. You can also use the results in code: `report.passed`, `report.checks`, `report.costs`, `report.years`, `report.regimes`, `report.rates` and `report.equity`. In a test suite, `assert report.passed` is enough.
+
+## Command line
+
+Do not run a strategy file that you do not trust. The command runs the file as Python code, so the file can do anything that you can do on your computer.
+
+The repository has a sample strategy and sample prices, so you can try the command without your own files:
+
+```
+git clone https://github.com/Shivanshu49/strategy-audit
+cd strategy-audit
+pip install .
+strategy-audit run examples/sample_strategy.py --data examples/sample_prices.csv --html report.html
+```
+
+This sample fails, and that is the correct result. `examples/make_sample_prices.py` made the prices with a random walk, so the strategy has no edge to find.
+
+### Strategy file
+
+A strategy file is a `.py` file that defines `strategy`. The other names are optional.
+
+```python
+import pandas as pd
+
+N_TRIALS = 6  # how many versions you tried
+
+
+def make_strategy(fast, slow):  # only for --walk-forward
+    def crossover(prices):
+        return (prices.rolling(fast).mean() > prices.rolling(slow).mean()).astype(float)
+
+    return crossover
+
+
+GRID = {"fast": [10, 20, 50], "slow": [100, 200]}  # only for --walk-forward
+
+
+def strategy(prices: pd.Series) -> pd.Series:
+    return make_strategy(fast=20, slow=100)(prices)
+```
+
+The data is a CSV file with one row for each bar, oldest first. It needs a `date` column and a `close` column.
+
+### Flags
+
+| Flag | Meaning |
+|---|---|
+| `--data FILE.csv` | The prices. Required. |
+| `--date-col NAME`, `--price-col NAME` | Column names, if they are not `date` and `close` |
+| `--costs nse`, `mcx` or `none` | Futures charges. The default is `nse`. Slippage still applies with `none`. |
+| `--slippage FRACTION` | Extra cost per side. The default is `0.0001`, which is 0.01%. |
+| `--n-trials N` | How many versions you tried. Overrides `N_TRIALS`. |
+| `--walk-forward` | Choose the parameters from `GRID` on past prices only, then audit the [out-of-sample signals](#walk-forward) |
+| `--html PATH`, `--json PATH`, `--markdown PATH` | Also write the report to a file |
+
+With `--walk-forward`, the number of tries is the size of `GRID`, or `N_TRIALS` if that is larger. The look-ahead check then tests `make_strategy`.
+
+The HTML report is one file with no scripts, and it loads nothing from the internet. It adds a chart of the equity curve.
+
+### Exit codes
+
+| Code | Meaning |
+|---|---|
+| 0 | Every check that ran passed |
+| 1 | A check failed |
+| 2 | The input was bad, or the strategy raised an error |
+
+## GitHub Action
+
+The action runs the same command on each push. It writes the report to the job summary and uploads the HTML report as an artifact.
+
+```yaml
+name: Audit
+on: [push]
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: Shivanshu49/strategy-audit@main
+        with:
+          strategy: my_strategy.py
+          data: prices.csv
+```
+
+| Input | Default | Meaning |
+|---|---|---|
+| `strategy` | Required | The strategy file |
+| `data` | Required | The CSV file, with `date` and `close` columns |
+| `costs` | `nse` | `nse`, `mcx` or `none` |
+| `n-trials` | `N_TRIALS` in the file, or 1 | How many versions you tried |
+| `python-version` | `3.12` | 3.11 or later |
+| `fail-on-fail` | `true` | With `false`, a failed check gives a warning and the job continues. An error still fails the job. |
+
+If your strategy imports other packages, install them in an earlier step. Use `actions/setup-python` with the same Python version in that step.
+
+Do not use the action with `pull_request_target`. That event can give your secrets to code from a stranger's pull request.
 
 ## Sample report
 
