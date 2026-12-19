@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.5.0 (not released yet)
+## 0.5.0 (2026-12-20)
 
 **Behaviour change: the look-ahead check now also tests early bars, so some strategies that passed before may fail.**
 
