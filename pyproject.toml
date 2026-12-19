@@ -1,0 +1,30 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "backtest-audit"
+version = "0.1.0"
+description = "A lint for trading backtests: cost stress test, year and regime split, and Indian futures charges."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.11"
+authors = [{ name = "Shivanshu Dixit" }]
+keywords = ["backtesting", "quant", "trading", "nse", "mcx"]
+dependencies = ["pandas>=2.2.2"]
+
+[project.optional-dependencies]
+example = ["jupyter", "yfinance"]
+
+[project.urls]
+Repository = "https://github.com/Shivanshu49/backtest-audit"
+
+[dependency-groups]
+dev = ["pytest", "ruff"]
+
+[tool.ruff]
+line-length = 100
+
+[tool.pytest.ini_options]
+filterwarnings = ["error"]

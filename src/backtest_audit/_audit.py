@@ -1,0 +1,152 @@
+from dataclasses import dataclass
+
+import numpy as np
+import pandas as pd
+
+from backtest_audit.costs import NSE_FUTURES, FuturesCosts
+
+DAYS_PER_YEAR = 252
+COST_MULTIPLES = [0, 1, 2, 3, 5]
+
+
+@dataclass
+class Report:
+    """Result of an audit. ``print(report)`` shows everything; the tables are DataFrames."""
+
+    costs: pd.DataFrame
+    years: pd.DataFrame
+    regimes: pd.DataFrame
+    checks: dict[str, tuple[str, str]]  # name -> (status, reason)
+
+    @property
+    def passed(self) -> bool:
+        """True if no check failed. Checks that did not run are listed in ``checks``."""
+        return all(status != "FAIL" for status, _ in self.checks.values())
+
+    def __str__(self) -> str:
+        skipped = sum(status == "NOT CHECKED" for status, _ in self.checks.values())
+        lines = [f"RESULT: {'PASS' if self.passed else 'FAIL'} ({skipped} not checked)", ""]
+        lines += [f"{status:<12} {name:<13} {why}" for name, (status, why) in self.checks.items()]
+        costs = self.costs.rename(index=lambda m: f"{m}x")
+        for title, table in [
+            ("Costs and slippage multiplied", costs),
+            ("By year, after costs", self.years),
+            ("By market regime, after costs", self.regimes),
+        ]:
+            lines += ["", title, _format(table)]
+        return "\n".join(lines)
+
+
+def audit(
+    prices: pd.Series,
+    signals: pd.Series,
+    costs: FuturesCosts = NSE_FUTURES,
+    slippage: float = 0.0001,
+) -> Report:
+    """Audit a strategy from its prices and signals.
+
+    prices: closing price of each bar, daily or intraday, with a DatetimeIndex.
+    signals: target position decided at each bar's close, as a multiple of capital
+        (1 = long, -1 = short, 0 or NaN = flat). It earns returns from the next bar on.
+    costs: charges per side.
+    slippage: extra cost per side, as a fraction of traded value (0.0001 = 0.01%).
+    """
+    _validate(prices, signals)
+    daily = {m: _daily_returns(prices, signals, costs, slippage, m) for m in COST_MULTIPLES}
+    cost_table = pd.DataFrame({m: _stats(r) for m, r in daily.items()}).T
+    net = daily[1]
+
+    by_year = net.groupby(net.index.year)
+    years = pd.DataFrame({year: _stats(r) for year, r in by_year}).T.drop(columns="annual_return")
+
+    by_regime = net.groupby(_regime(prices))
+    regimes = pd.DataFrame(
+        {
+            "days": by_regime.size(),
+            "annual_return": by_regime.mean() * DAYS_PER_YEAR,
+            "sharpe": by_regime.apply(_sharpe),
+        }
+    ).reindex(["bull", "bear"])
+
+    doubled = cost_table.loc[2, "total_return"]
+    best = years["total_return"].idxmax()
+    rest = (1 + years["total_return"].drop(best)).prod() - 1
+    checks = {
+        "Cost stress": (_status(doubled > 0), f"total return is {doubled:+.1%} at 2x costs"),
+        "Year by year": (
+            _status(rest > 0),
+            f"total return is {rest:+.1%} without the best year ({best})",
+        ),
+        "Look-ahead": ("NOT CHECKED", "planned for v0.2"),
+        "Overfitting": ("NOT CHECKED", "planned for v0.3"),
+    }
+    return Report(cost_table, years, regimes, checks)
+
+
+def _validate(prices, signals):
+    if not isinstance(prices.index, pd.DatetimeIndex):
+        raise TypeError("prices must have a DatetimeIndex")
+    if not prices.index.equals(signals.index):
+        raise ValueError("prices and signals must have the same index")
+    if not (prices.index.is_monotonic_increasing and prices.index.is_unique):
+        raise ValueError("the index must be sorted, with no repeated times")
+    if len(prices) < 2 or not (np.isfinite(prices) & (prices > 0)).all():
+        raise ValueError("prices must be at least two positive numbers, with no gaps")
+    if np.isinf(signals.astype(float)).any():
+        raise ValueError("signals must be finite")
+
+
+def _daily_returns(prices, signals, costs, slippage, multiple):
+    position = signals.astype(float).fillna(0).shift(1, fill_value=0)
+    previous = position.shift(1, fill_value=0)
+    trade = position - previous
+    buy, sell = costs.buy + slippage, costs.sell + slippage
+    paid = trade.clip(lower=0) * buy + (-trade).clip(lower=0) * sell
+
+    # ponytail: rolls on the first bar of the month, not on the real expiry date.
+    # Take a list of expiry dates if the exact roll day ever matters.
+    if costs.roll_months:
+        period = (prices.index.year * 12 + prices.index.month - 1) // costs.roll_months
+        rolled = np.r_[False, period[1:] != period[:-1]]
+        kept = np.minimum(position.abs(), previous.abs()).where(position * previous > 0, 0)
+        paid += kept * rolled * (buy + sell)
+
+    net = position * prices.pct_change().fillna(0) - multiple * paid
+    growth = 1 + net.clip(lower=-1)  # you cannot lose more than everything
+    return growth.groupby(prices.index.normalize()).prod() - 1
+
+
+def _stats(returns):
+    equity = (1 + returns).cumprod()
+    total = equity.iloc[-1] - 1
+    years = max((returns.index[-1] - returns.index[0]).days, 1) / 365.25
+    return {
+        "total_return": total,
+        "annual_return": (1 + total) ** (1 / years) - 1,
+        "sharpe": _sharpe(returns),
+        "max_drawdown": (equity / equity.cummax().clip(lower=1) - 1).min(),
+    }
+
+
+def _sharpe(returns):
+    deviation = returns.std()
+    return returns.mean() / deviation * DAYS_PER_YEAR**0.5 if deviation > 0 else np.nan
+
+
+def _regime(prices):
+    """Bull or bear for each day: the previous close against its 200-day average."""
+    close = prices.groupby(prices.index.normalize()).last()
+    average = close.rolling(200).mean()
+    label = pd.Series(np.where(close > average, "bull", "bear"), close.index, dtype=object)
+    return label.where(average.notna()).shift(1)
+
+
+def _status(ok):
+    return "PASS" if ok else "FAIL"
+
+
+def _format(table):
+    formats = {"days": "{:.0f}", "sharpe": "{:.2f}"}
+    return table.to_string(
+        formatters={c: formats.get(c, "{:.1%}").format for c in table.columns}, na_rep="-"
+    )
