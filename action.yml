@@ -1,6 +1,10 @@
 name: strategy-audit
 description: Audit a trading backtest for look-ahead, overfitting, costs and one lucky year.
 
+branding:
+  icon: check-circle
+  color: green
+
 inputs:
   strategy:
     description: Python file that defines strategy(prices). The action runs it as code.

@@ -11,6 +11,12 @@ Many backtests look good only because they use future data, ignore costs, depend
 It needs Python 3.11 or later. The only dependency is pandas.
 
 ```
+pip install strategy-audit
+```
+
+For the latest code from `main`:
+
+```
 pip install git+https://github.com/Shivanshu49/strategy-audit
 ```
 
@@ -119,7 +125,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: Shivanshu49/strategy-audit@v0.4.0
+      - uses: Shivanshu49/strategy-audit@v0.4.1
         with:
           strategy: my_strategy.py
           data: prices.csv
