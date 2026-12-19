@@ -4,7 +4,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from backtest_audit import audit, deflated_sharpe
+from strategy_audit import audit, deflated_sharpe
 
 
 def random_walk(days=1000, seed=0):

@@ -2,7 +2,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from backtest_audit import NSE_FUTURES, FuturesCosts, audit, walk_forward
+from strategy_audit import NSE_FUTURES, FuturesCosts, audit, walk_forward
 
 FREE = FuturesCosts(sell_tax=0, exchange_fee=0, stamp_duty=0, sebi_fee=0)
 

@@ -2,7 +2,7 @@
 
 import pytest
 
-from backtest_audit.costs import MCX_FUTURES, NSE_FUTURES
+from strategy_audit.costs import MCX_FUTURES, NSE_FUTURES
 
 TRADE = 10_00_000
 

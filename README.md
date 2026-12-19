@@ -1,4 +1,4 @@
-# backtest-audit
+# strategy-audit
 
 [![CI](https://github.com/Shivanshu49/backtest-audit/actions/workflows/ci.yml/badge.svg)](https://github.com/Shivanshu49/backtest-audit/actions/workflows/ci.yml)
 
@@ -18,7 +18,7 @@ pip install git+https://github.com/Shivanshu49/backtest-audit
 
 ```python
 import pandas as pd
-from backtest_audit import audit
+from strategy_audit import audit
 
 prices = pd.read_csv("nifty.csv", index_col="date", parse_dates=True)["close"]
 
@@ -162,7 +162,7 @@ The report also splits results into bull and bear markets. A day is "bull" if th
 `walk_forward` chooses parameters on past bars, trades them on the bars that follow, and slides forward. You then audit only the out-of-sample signals.
 
 ```python
-from backtest_audit import walk_forward
+from strategy_audit import walk_forward
 
 
 def make_crossover(fast, slow):
@@ -200,7 +200,7 @@ NSE futures are the default. A position held into a new month also pays for one 
 ```python
 from dataclasses import replace
 from datetime import date
-from backtest_audit import MCX_FUTURES, FuturesCosts, audit
+from strategy_audit import MCX_FUTURES, FuturesCosts, audit
 
 audit(prices, strategy=crossover, costs=MCX_FUTURES, slippage=0.0002)
 

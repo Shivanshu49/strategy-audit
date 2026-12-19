@@ -5,8 +5,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from backtest_audit import MCX_FUTURES, NSE_FUTURES, FuturesCosts, audit
-from backtest_audit._audit import _regime
+from strategy_audit import MCX_FUTURES, NSE_FUTURES, FuturesCosts, audit
+from strategy_audit._audit import _regime
 
 FREE = FuturesCosts(sell_tax=0, exchange_fee=0, stamp_duty=0, sebi_fee=0)
 

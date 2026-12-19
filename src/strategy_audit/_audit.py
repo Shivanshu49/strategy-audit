@@ -4,8 +4,8 @@ from dataclasses import dataclass
 import numpy as np
 import pandas as pd
 
-from backtest_audit._checks import look_ahead, overfitting, run_strategy
-from backtest_audit.costs import NSE_FUTURES, FuturesCosts
+from strategy_audit._checks import look_ahead, overfitting, run_strategy
+from strategy_audit.costs import NSE_FUTURES, FuturesCosts
 
 DAYS_PER_YEAR = 252
 COST_MULTIPLES = [0, 1, 2, 3, 5]
