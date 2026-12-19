@@ -1,8 +1,10 @@
+from collections.abc import Callable
 from dataclasses import dataclass
 
 import numpy as np
 import pandas as pd
 
+from backtest_audit._checks import look_ahead, overfitting, run_strategy
 from backtest_audit.costs import NSE_FUTURES, FuturesCosts
 
 DAYS_PER_YEAR = 252
@@ -39,18 +41,28 @@ class Report:
 
 def audit(
     prices: pd.Series,
-    signals: pd.Series,
+    signals: pd.Series | None = None,
     costs: FuturesCosts = NSE_FUTURES,
     slippage: float = 0.0001,
+    *,
+    strategy: Callable[[pd.Series], pd.Series] | None = None,
+    n_trials: int = 1,
 ) -> Report:
-    """Audit a strategy from its prices and signals.
+    """Audit a strategy from its prices and its signals, its function, or both.
 
     prices: closing price of each bar, daily or intraday, with a DatetimeIndex.
     signals: target position decided at each bar's close, as a multiple of capital
         (1 = long, -1 = short, 0 or NaN = flat). It earns returns from the next bar on.
+        Left out, they come from ``strategy(prices)``.
     costs: charges per side.
     slippage: extra cost per side, as a fraction of traded value (0.0001 = 0.01%).
+    strategy: function that takes prices and returns signals. Needed for the look-ahead check.
+    n_trials: how many versions you tried before this one. Needed for an honest overfitting check.
     """
+    if signals is None:
+        if strategy is None:
+            raise ValueError("pass signals or strategy")
+        signals = run_strategy(strategy, prices)
     _validate(prices, signals)
     daily = {m: _daily_returns(prices, signals, costs, slippage, m) for m in COST_MULTIPLES}
     cost_table = pd.DataFrame({m: _stats(r) for m, r in daily.items()}).T
@@ -77,8 +89,8 @@ def audit(
             _status(rest > 0),
             f"total return is {rest:+.1%} without the best year ({best})",
         ),
-        "Look-ahead": ("NOT CHECKED", "planned for v0.2"),
-        "Overfitting": ("NOT CHECKED", "planned for v0.3"),
+        "Look-ahead": look_ahead(prices, signals, strategy),
+        "Overfitting": overfitting(net, n_trials),
     }
     return Report(cost_table, years, regimes, checks)
 

@@ -81,8 +81,7 @@ def test_year_check_fails_when_one_year_makes_all_the_profit():
 def test_unrun_checks_are_never_reported_as_passed():
     report = audit(series(100 * 1.0005 ** np.arange(800)), series([1] * 800))
     assert report.checks["Look-ahead"][0] == "NOT CHECKED"
-    assert report.checks["Overfitting"][0] == "NOT CHECKED"
-    assert "2 not checked" in str(report)
+    assert "1 not checked" in str(report)
 
 
 def test_intraday_bars_give_the_same_sharpe_as_daily_bars():
@@ -142,3 +141,14 @@ def test_bad_input_is_rejected(prices, signals, message):
 def test_nan_signal_means_no_position():
     prices = series([100, 110, 121])
     assert total(audit(prices, series([np.nan, 1, 1]), FREE, slippage=0)) == pytest.approx(0.10)
+
+
+def test_signals_can_come_from_the_strategy():
+    prices = series([100, 110, 99, 120])
+    report = audit(prices, costs=FREE, slippage=0, strategy=lambda p: p * 0 + 1)
+    assert total(report) == pytest.approx(0.20)
+
+
+def test_signals_or_strategy_is_required():
+    with pytest.raises(ValueError, match="signals or strategy"):
+        audit(series([100, 110]))

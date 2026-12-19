@@ -4,7 +4,7 @@
 
 A lint for trading backtests. Give it prices and signals, and it returns a pass/fail report.
 
-Many backtests look good only because they ignore costs or depend on one lucky year. This tool checks for both, using real charges for NSE and MCX futures.
+Many backtests look good only because they use future data, ignore costs, depend on one lucky year, or are the best of many tries. This tool checks for all four, using real charges for NSE and MCX futures.
 
 ## Install
 
@@ -21,27 +21,34 @@ import pandas as pd
 from backtest_audit import audit
 
 prices = pd.read_csv("nifty.csv", index_col="date", parse_dates=True)["close"]
-signals = (prices.rolling(50).mean() > prices.rolling(200).mean()).astype(float)
 
-report = audit(prices, signals)
+
+def crossover(prices):
+    return (prices.rolling(50).mean() > prices.rolling(200).mean()).astype(float)
+
+
+report = audit(prices, strategy=crossover, n_trials=3)
 print(report)
 ```
 
-`signals` is the position you want at each bar's close: 1 is long, -1 is short and 0 is flat. Larger numbers mean leverage. Daily and intraday bars both work.
+- `strategy` is a function that takes prices and returns signals. A signal is the position you want at each bar's close: 1 is long, -1 is short and 0 is flat. Larger numbers mean leverage.
+- `n_trials` is how many versions you tried before you chose this one. Be honest: the overfitting check depends on it.
 
-You can also use the results in code: `report.passed`, `report.checks`, `report.costs`, `report.years` and `report.regimes`. In a test suite, `assert report.passed` is enough.
+If you have signals but no function, use `audit(prices, signals)`. The look-ahead check then shows `NOT CHECKED`, because it has to run the strategy again.
+
+Daily and intraday bars both work. You can also use the results in code: `report.passed`, `report.checks`, `report.costs`, `report.years` and `report.regimes`. In a test suite, `assert report.passed` is enough.
 
 ## Sample report
 
 The strategy here is "go long Nifty after an up day, short after a down day". It returns 506.4% without costs and 4.0% with them.
 
 ```
-RESULT: FAIL (2 not checked)
+RESULT: FAIL (0 not checked)
 
 FAIL         Cost stress   total return is -82.2% at 2x costs
 FAIL         Year by year  total return is -28.8% without the best year (2022)
-NOT CHECKED  Look-ahead    planned for v0.2
-NOT CHECKED  Overfitting   planned for v0.3
+PASS         Look-ahead    40 signals stay the same when later data is hidden
+FAIL         Overfitting   Deflated Sharpe Ratio is 0.355, needs over 0.95 (n_trials=3)
 
 Costs and slippage multiplied
    total_return annual_return sharpe max_drawdown
@@ -79,7 +86,35 @@ bull 3222          8.6%   0.56
 bear 1230        -12.8%  -0.49
 ```
 
-The [example notebook](examples/nifty_audit.ipynb) has the code for this report and a second strategy that passes.
+The [example notebook](examples/nifty_audit.ipynb) has the code for every result on this page.
+
+## A strategy that cheats
+
+This strategy has a common bug: `shift(-1)` uses tomorrow's price.
+
+```python
+def leaky(prices):
+    return (prices.shift(-1) > prices.rolling(20).mean()).astype(float)
+```
+
+The prices here are a random walk, so no honest strategy has an edge. The bug still gives a high Sharpe ratio that survives 5x costs. Only the look-ahead check finds it. This is the first part of its report:
+
+```
+RESULT: FAIL (0 not checked)
+
+PASS         Cost stress   total return is +870.3% at 2x costs
+PASS         Year by year  total return is +532.6% without the best year (2023)
+FAIL         Look-ahead    15 of 40 signals change when later data is hidden, first on 2018-12-25
+PASS         Overfitting   Deflated Sharpe Ratio is 1.000, needs over 0.95 (n_trials=1); set n_trials to the number of versions you tried
+
+Costs and slippage multiplied
+   total_return annual_return sharpe max_drawdown
+0x      1117.0%         38.6%   3.10        -3.7%
+1x       986.7%         36.6%   2.97        -3.8%
+2x       870.3%         34.5%   2.83        -3.9%
+3x       766.3%         32.6%   2.69        -3.9%
+5x       590.3%         28.7%   2.40        -4.1%
+```
 
 ## Checks
 
@@ -87,12 +122,40 @@ The [example notebook](examples/nifty_audit.ipynb) has the code for this report 
 |---|---|---|
 | Cost stress | The strategy loses money at 2x charges and slippage | v0.1 |
 | Year by year | The profit disappears without the best calendar year | v0.1 |
-| Look-ahead | Past signals change when future data is hidden | Planned for v0.2 |
-| Overfitting | The Deflated Sharpe Ratio or the Probability of Backtest Overfitting is poor | Planned for v0.3 |
+| Look-ahead | A past signal changes when later data is hidden | v0.2 (done) |
+| Overfitting | The Deflated Sharpe Ratio is 0.95 or less | v0.2 (done) |
 
 A check that has not run is shown as `NOT CHECKED`. It never counts as a pass.
 
+**Look-ahead** picks 40 dates. For each one it hides all later prices, runs the strategy again, and compares that date's signal with the original.
+
+**Overfitting** uses the [Deflated Sharpe Ratio](https://papers.ssrn.com/sol3/papers.cfm?abstract_id=2460551) of Bailey and Lopez de Prado (2014) on daily returns after costs. It is the probability that the true Sharpe ratio is above zero, after allowing for the number of tries, skew and fat tails. `deflated_sharpe(returns, n_trials)` gives the number alone.
+
 The report also splits results into bull and bear markets. A day is "bull" if the previous close was above its 200-day average. This split is for information and does not affect the result.
+
+## Walk-forward
+
+`walk_forward` chooses parameters on past bars, trades them on the bars that follow, and slides forward. You then audit only the out-of-sample signals.
+
+```python
+from backtest_audit import walk_forward
+
+
+def make_crossover(fast, slow):
+    def crossover(prices):
+        return (prices.rolling(fast).mean() > prices.rolling(slow).mean()).astype(float)
+
+    return crossover
+
+
+result = walk_forward(prices, make_crossover, {"fast": [10, 20, 50], "slow": [100, 200]})
+print(result.folds)
+print(audit(prices, result.signals, n_trials=result.n_trials))
+```
+
+By default it trains on 756 bars and tests on the next 252. The best parameters are those with the highest Sharpe ratio after costs. `result.folds` shows the choice and both Sharpe ratios for each window.
+
+On Nifty this crossover fails, with a Deflated Sharpe Ratio of 0.656. From the first test day in 2011 it earned 4.3% a year, and holding Nifty earned 9.3%.
 
 ## Indian futures costs
 
@@ -114,18 +177,20 @@ NSE futures are the default. A position held into a new month also pays for one 
 from dataclasses import replace
 from backtest_audit import MCX_FUTURES, FuturesCosts, audit
 
-audit(prices, signals, costs=MCX_FUTURES, slippage=0.0002)
+audit(prices, strategy=crossover, costs=MCX_FUTURES, slippage=0.0002)
 
 # Gold contracts run for two months
-audit(prices, signals, costs=replace(MCX_FUTURES, roll_months=2))
+audit(prices, strategy=crossover, costs=replace(MCX_FUTURES, roll_months=2))
 
 # Your own rates, as fractions of traded value
-audit(prices, signals, costs=FuturesCosts(sell_tax=0.0005, exchange_fee=0.00002))
+audit(prices, strategy=crossover, costs=FuturesCosts(sell_tax=0.0005, exchange_fee=0.00002))
 ```
 
 ## Limits
 
-- **A pass does not mean the strategy is good.** It means these checks found no problem. In the notebook, a strategy that passes still earns less than holding Nifty.
+- **A pass does not mean the strategy is good.** It means these checks found no problem. In the notebook, a 50/200-day crossover passes the cost and year checks, but earned 4.1% a year against 6.9% for holding Nifty.
+- **The look-ahead check is a sample.** It tests 40 dates and skips the first 252 bars, so it can miss a rare leak, or one only at the start, such as `bfill` on a moving average's first values. It also cannot see future data that the function gets from somewhere other than `prices`.
+- **The overfitting check trusts `n_trials`.** It also estimates how much results vary between tries from this one strategy, not from the tries themselves.
 - **It cannot see survivorship bias.** If your data leaves out delisted stocks, no check on prices and signals will show it.
 - **Today's rates apply to every year.** The question is whether the strategy would survive now, not what it would have paid in 2015.
 - **Broker fees are not included.** Add them to `slippage`, which is 0.01% per side by default.
