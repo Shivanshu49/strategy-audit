@@ -3,7 +3,7 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [project]
-name = "backtest-audit"
+name = "strategy-audit"
 version = "0.2.0"
 description = "A lint for trading backtests: look-ahead detection, Deflated Sharpe overfitting check, walk-forward, cost stress test, and NSE/MCX futures charges."
 readme = "README.md"
@@ -12,6 +12,18 @@ license-files = ["LICENSE"]
 requires-python = ">=3.11"
 authors = [{ name = "Shivanshu Dixit" }]
 keywords = ["backtesting", "quant", "trading", "nse", "mcx"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "Intended Audience :: Financial and Insurance Industry",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: Office/Business :: Financial :: Investment",
+]
 dependencies = ["pandas>=2.2.2"]
 
 [project.optional-dependencies]
@@ -19,6 +31,11 @@ example = ["jupyter", "yfinance"]
 
 [project.urls]
 Repository = "https://github.com/Shivanshu49/backtest-audit"
+Issues = "https://github.com/Shivanshu49/backtest-audit/issues"
+"Bug gallery" = "https://github.com/Shivanshu49/backtest-audit/blob/main/examples/bug_gallery.ipynb"
+
+[tool.hatch.build.targets.sdist]
+exclude = [".github"]
 
 [dependency-groups]
 dev = ["pytest", "ruff"]

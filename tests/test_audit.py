@@ -1,9 +1,12 @@
+from dataclasses import replace
+from datetime import date
+
 import numpy as np
 import pandas as pd
 import pytest
 
-from backtest_audit import NSE_FUTURES, FuturesCosts, audit
-from backtest_audit._audit import _regime
+from strategy_audit import MCX_FUTURES, NSE_FUTURES, FuturesCosts, audit
+from strategy_audit._audit import _regime
 
 FREE = FuturesCosts(sell_tax=0, exchange_fee=0, stamp_duty=0, sebi_fee=0)
 
@@ -82,6 +85,25 @@ def test_unrun_checks_are_never_reported_as_passed():
     report = audit(series(100 * 1.0005 ** np.arange(800)), series([1] * 800))
     assert report.checks["Look-ahead"][0] == "NOT CHECKED"
     assert "1 not checked" in str(report)
+
+
+@pytest.mark.parametrize(
+    "costs, header",
+    [
+        (
+            NSE_FUTURES,
+            "Costs: NSE futures, rates as of 2026-12-20 (https://zerodha.com/charges/)",
+        ),
+        (
+            replace(MCX_FUTURES, as_of=date(2027, 4, 1)),
+            "Costs: MCX futures, rates as of 2027-04-01 (https://zerodha.com/charges/)",
+        ),
+        (FREE, "Costs: custom rates, no date given"),
+    ],
+)
+def test_header_says_which_rates_were_used_and_how_old_they_are(costs, header):
+    report = audit(series([100, 110]), series([1, 1]), costs)
+    assert str(report).splitlines()[1] == header
 
 
 def test_intraday_bars_give_the_same_sharpe_as_daily_bars():

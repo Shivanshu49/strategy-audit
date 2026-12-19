@@ -5,9 +5,9 @@ from itertools import product
 import numpy as np
 import pandas as pd
 
-from backtest_audit._audit import _daily_returns, _sharpe, _validate
-from backtest_audit._checks import run_strategy
-from backtest_audit.costs import NSE_FUTURES, FuturesCosts
+from strategy_audit._audit import _daily_returns, _sharpe, _validate
+from strategy_audit._checks import run_strategy
+from strategy_audit.costs import NSE_FUTURES, FuturesCosts
 
 
 @dataclass
