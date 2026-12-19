@@ -119,7 +119,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: Shivanshu49/strategy-audit@main
+      - uses: Shivanshu49/strategy-audit@v0.4.0
         with:
           strategy: my_strategy.py
           data: prices.csv
