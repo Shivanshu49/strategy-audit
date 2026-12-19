@@ -24,6 +24,7 @@ def gallery():
         ("Full-sample z-score", "Look-ahead"),
         ("Centered rolling window", "Look-ahead"),
         ("bfill of a weekly indicator", "Look-ahead"),
+        ("bfill of an indicator's warm-up", "Look-ahead"),
         ("Ignoring costs", "Cost stress"),
         ("Best of 200 rules", "Overfitting"),
         ("One lucky year", "Year by year"),
@@ -38,7 +39,6 @@ def test_check_fails_the_bug_and_passes_the_fix(gallery, bug, check):
 @pytest.mark.parametrize(
     "bug, check",
     [
-        ("bfill of an indicator's warm-up", "Look-ahead"),
         ("Best of 200 rules, reported as one try", "Overfitting"),
         ("Only one year traded, then a lucky bar", "Year by year"),
     ],

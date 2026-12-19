@@ -36,7 +36,7 @@ def walk_forward(
     Signals are 0 before the first test window.
     """
     signals = pd.Series(0.0, prices.index)
-    _validate(prices, signals)
+    _validate(prices, signals, costs)
     points = [dict(zip(grid, values, strict=True)) for values in product(*grid.values())]
     if not points:
         raise ValueError("every parameter in the grid needs at least one value")
