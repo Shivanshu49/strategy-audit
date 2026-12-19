@@ -174,3 +174,16 @@ def test_signals_can_come_from_the_strategy():
 def test_signals_or_strategy_is_required():
     with pytest.raises(ValueError, match="signals or strategy"):
         audit(series([100, 110]))
+
+
+def test_equity_curve_ends_at_the_total_return_after_costs():
+    prices = series([100, 110, 99, 120])
+    report = audit(prices, series([1, 1, 1, 1]), NSE_FUTURES)
+    assert list(report.equity.index) == list(prices.index)
+    assert report.equity.iloc[-1] - 1 == pytest.approx(total(report))
+
+
+@pytest.mark.parametrize("slippage", [-0.1, float("nan"), 1])
+def test_slippage_must_be_a_fraction(slippage):
+    with pytest.raises(ValueError, match="slippage"):
+        audit(series([100, 110]), series([1, 1]), slippage=slippage)

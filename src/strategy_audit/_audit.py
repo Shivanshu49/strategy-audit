@@ -20,6 +20,7 @@ class Report:
     regimes: pd.DataFrame
     checks: dict[str, tuple[str, str]]  # name -> (status, reason)
     rates: FuturesCosts
+    equity: pd.Series  # growth of 1 after costs, one value per day
 
     @property
     def passed(self) -> bool:
@@ -31,14 +32,18 @@ class Report:
         lines = [f"RESULT: {'PASS' if self.passed else 'FAIL'} ({skipped} not checked)"]
         lines += [f"Costs: {self.rates}", ""]
         lines += [f"{status:<12} {name:<13} {why}" for name, (status, why) in self.checks.items()]
-        costs = self.costs.rename(index=lambda m: f"{m}x")
-        for title, table in [
-            ("Costs and slippage multiplied", costs),
-            ("By year, after costs", self.years),
-            ("By market regime, after costs", self.regimes),
-        ]:
-            lines += ["", title, _format(table)]
+        for title, table in self._tables():
+            # With a formatter, pandas leaves out the space it adds before text.
+            lines += ["", title, table.to_string(formatters=[str] * len(table.columns))]
         return "\n".join(lines)
+
+    def _tables(self) -> list[tuple[str, pd.DataFrame]]:
+        """Title and display strings of each table, for every report format."""
+        return [
+            ("Costs and slippage multiplied", _format(self.costs.rename(index="{}x".format))),
+            ("By year, after costs", _format(self.years)),
+            ("By market regime, after costs", _format(self.regimes)),
+        ]
 
 
 def audit(
@@ -66,6 +71,8 @@ def audit(
             raise ValueError("pass signals or strategy")
         signals = run_strategy(strategy, prices)
     _validate(prices, signals)
+    if not 0 <= slippage < 1:
+        raise ValueError("slippage must be a fraction of traded value: 0.0001 is 0.01%")
     daily = {m: _daily_returns(prices, signals, costs, slippage, m) for m in COST_MULTIPLES}
     cost_table = pd.DataFrame({m: _stats(r) for m, r in daily.items()}).T
     net = daily[1]
@@ -94,7 +101,7 @@ def audit(
         "Look-ahead": look_ahead(prices, signals, strategy),
         "Overfitting": overfitting(net, n_trials),
     }
-    return Report(cost_table, years, regimes, checks, costs)
+    return Report(cost_table, years, regimes, checks, costs, (1 + net).cumprod())
 
 
 def _validate(prices, signals):
@@ -161,6 +168,9 @@ def _status(ok):
 
 def _format(table):
     formats = {"days": "{:.0f}", "sharpe": "{:.2f}"}
-    return table.to_string(
-        formatters={c: formats.get(c, "{:.1%}").format for c in table.columns}, na_rep="-"
-    )
+
+    def column(values):
+        text = formats.get(values.name, "{:.1%}")
+        return ["-" if pd.isna(value) else text.format(value) for value in values]
+
+    return pd.DataFrame({name: column(table[name]) for name in table}, table.index)
