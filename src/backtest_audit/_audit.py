@@ -19,6 +19,7 @@ class Report:
     years: pd.DataFrame
     regimes: pd.DataFrame
     checks: dict[str, tuple[str, str]]  # name -> (status, reason)
+    rates: FuturesCosts
 
     @property
     def passed(self) -> bool:
@@ -27,7 +28,8 @@ class Report:
 
     def __str__(self) -> str:
         skipped = sum(status == "NOT CHECKED" for status, _ in self.checks.values())
-        lines = [f"RESULT: {'PASS' if self.passed else 'FAIL'} ({skipped} not checked)", ""]
+        lines = [f"RESULT: {'PASS' if self.passed else 'FAIL'} ({skipped} not checked)"]
+        lines += [f"Costs: {self.rates}", ""]
         lines += [f"{status:<12} {name:<13} {why}" for name, (status, why) in self.checks.items()]
         costs = self.costs.rename(index=lambda m: f"{m}x")
         for title, table in [
@@ -92,7 +94,7 @@ def audit(
         "Look-ahead": look_ahead(prices, signals, strategy),
         "Overfitting": overfitting(net, n_trials),
     }
-    return Report(cost_table, years, regimes, checks)
+    return Report(cost_table, years, regimes, checks, costs)
 
 
 def _validate(prices, signals):

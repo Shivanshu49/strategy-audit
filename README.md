@@ -36,7 +36,7 @@ print(report)
 
 If you have signals but no function, use `audit(prices, signals)`. The look-ahead check then shows `NOT CHECKED`, because it has to run the strategy again.
 
-Daily and intraday bars both work. You can also use the results in code: `report.passed`, `report.checks`, `report.costs`, `report.years` and `report.regimes`. In a test suite, `assert report.passed` is enough.
+Daily and intraday bars both work. You can also use the results in code: `report.passed`, `report.checks`, `report.costs`, `report.years`, `report.regimes` and `report.rates`. In a test suite, `assert report.passed` is enough.
 
 ## Sample report
 
@@ -44,6 +44,7 @@ The strategy here is "go long Nifty after an up day, short after a down day". It
 
 ```
 RESULT: FAIL (0 not checked)
+Costs: NSE futures, rates as of 2026-12-20 (https://zerodha.com/charges/)
 
 FAIL         Cost stress   total return is -82.2% at 2x costs
 FAIL         Year by year  total return is -28.8% without the best year (2022)
@@ -86,7 +87,7 @@ bull 3222          8.6%   0.56
 bear 1230        -12.8%  -0.49
 ```
 
-The [example notebook](examples/nifty_audit.ipynb) has the code for every result on this page.
+The [example notebook](https://github.com/Shivanshu49/backtest-audit/blob/main/examples/nifty_audit.ipynb) has the code for every result on this page.
 
 ## A strategy that cheats
 
@@ -101,6 +102,7 @@ The prices here are a random walk, so no honest strategy has an edge. The bug st
 
 ```
 RESULT: FAIL (0 not checked)
+Costs: NSE futures, rates as of 2026-12-20 (https://zerodha.com/charges/)
 
 PASS         Cost stress   total return is +870.3% at 2x costs
 PASS         Year by year  total return is +532.6% without the best year (2023)
@@ -115,6 +117,28 @@ Costs and slippage multiplied
 3x       766.3%         32.6%   2.69        -3.9%
 5x       590.3%         28.7%   2.40        -4.1%
 ```
+
+## Bug gallery
+
+The [bug gallery notebook](https://github.com/Shivanshu49/backtest-audit/blob/main/examples/bug_gallery.ipynb) has the buggy code, the fixed code and both audit results for each bug below. All of them use the same random walk with a small upward drift.
+
+"Result" is for that walk, where every fixed version passes the same check. I chose the walk for that reason. The last column runs the same buggy code on 40 walks and counts how often the check fails it.
+
+| Bug | Check that catches it | Result | Caught on 40 walks |
+|---|---|---|---|
+| `shift(-1)` | Look-ahead | Caught | 40 |
+| Full-sample z-score | Look-ahead | Caught | 34 |
+| Centered rolling window | Look-ahead | Caught | 40 |
+| `bfill` of a weekly indicator | Look-ahead | Caught | 40 |
+| Ignoring costs on a high-turnover strategy | Cost stress | Caught | 35 |
+| Best of 200 rules, with `n_trials=200` | Overfitting | Caught | 40 |
+| One lucky year: a filter keeps only the best year | Year by year | Caught | 16 |
+| `bfill` of an indicator's warm-up | None | **Not caught** | 0 |
+| Best of 200 rules, with `n_trials` left at 1 | None | **Not caught** | 15 |
+| Only one year traded, then a good first day in January | None | **Not caught** | See the lucky year row |
+| Survivorship bias | None | **Cannot be detected** | Not tested |
+
+[Limits](#limits) explains the misses. `tests/test_gallery.py` runs the notebook's code, so these results are checked on every commit, except the 40-walk counts.
 
 ## Checks
 
@@ -175,6 +199,7 @@ NSE futures are the default. A position held into a new month also pays for one 
 
 ```python
 from dataclasses import replace
+from datetime import date
 from backtest_audit import MCX_FUTURES, FuturesCosts, audit
 
 audit(prices, strategy=crossover, costs=MCX_FUTURES, slippage=0.0002)
@@ -183,15 +208,25 @@ audit(prices, strategy=crossover, costs=MCX_FUTURES, slippage=0.0002)
 audit(prices, strategy=crossover, costs=replace(MCX_FUTURES, roll_months=2))
 
 # Your own rates, as fractions of traded value
-audit(prices, strategy=crossover, costs=FuturesCosts(sell_tax=0.0005, exchange_fee=0.00002))
+my_rates = FuturesCosts(
+    sell_tax=0.0005,
+    exchange_fee=0.00002,
+    name="My broker",
+    as_of=date(2026, 12, 20),
+    source="https://example.com/charges",
+)
+audit(prices, strategy=crossover, costs=my_rates)
 ```
+
+The report shows the name, the date and the source of the rates, so you can see when they are old. If you change a rate with `replace`, change `as_of` and `source` too.
 
 ## Limits
 
 - **A pass does not mean the strategy is good.** It means these checks found no problem. In the notebook, a 50/200-day crossover passes the cost and year checks, but earned 4.1% a year against 6.9% for holding Nifty.
-- **The look-ahead check is a sample.** It tests 40 dates and skips the first 252 bars, so it can miss a rare leak, or one only at the start, such as `bfill` on a moving average's first values. It also cannot see future data that the function gets from somewhere other than `prices`.
-- **The overfitting check trusts `n_trials`.** It also estimates how much results vary between tries from this one strategy, not from the tries themselves.
-- **It cannot see survivorship bias.** If your data leaves out delisted stocks, no check on prices and signals will show it.
+- **The look-ahead check is a sample.** It tests 40 dates and skips the first 252 bars, so it can miss a rare leak. It always misses a leak that is only at the start, such as `bfill` on a moving average's first values. It also cannot see future data that the function gets from somewhere other than `prices`.
+- **The overfitting check trusts `n_trials`.** If you try 200 rules and leave it at 1, the best rule usually passes: it did on 25 of 40 random walks. The check also estimates how much results vary between tries from this one strategy, not from the tries themselves.
+- **The year check asks only if the other years are above zero.** A strategy that trades in one year can pass on a single good day. Its last signal in December earns the first return of January. A filter that kept only the best year passed on 24 of 40 random walks, so read the yearly table too.
+- **It cannot see survivorship bias.** If your data leaves out delisted stocks, no check on prices and signals will show it. You need point-in-time universe data: the stocks you could have traded on each past date.
 - **Today's rates apply to every year.** The question is whether the strategy would survive now, not what it would have paid in 2015.
 - **Broker fees are not included.** Add them to `slippage`, which is 0.01% per side by default.
 - **Trades happen at the closing price** of the bar that gave the signal. Returns start from the next bar.

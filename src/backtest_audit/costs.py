@@ -1,10 +1,12 @@
 """Indian futures charges, as fractions of traded value per side.
 
-Rates checked on 20 December 2026. They change: STT on futures went from 0.02% to 0.05% on
-1 April 2026. Broker fees are not included; add them to ``slippage`` in ``audit``.
+Rates change: STT on futures went from 0.02% to 0.05% on 1 April 2026. ``as_of`` is the day the
+rates were checked against ``source``. Broker fees are not included; add them to ``slippage`` in
+``audit``.
 """
 
 from dataclasses import dataclass
+from datetime import date
 
 
 @dataclass(frozen=True)
@@ -15,6 +17,16 @@ class FuturesCosts:
     sebi_fee: float = 0.000001  # Rs 10 per crore, both sides
     gst: float = 0.18  # on exchange and SEBI fees, not on taxes
     roll_months: int = 1  # an open position is rolled every this many months; 0 = never
+    name: str = "custom"
+    as_of: date | None = None  # day the rates were checked
+    source: str | None = None  # URL of the rates
+
+    def __str__(self) -> str:
+        if self.as_of is None:
+            text = f"{self.name} rates, no date given"
+        else:
+            text = f"{self.name}, rates as of {self.as_of}"
+        return f"{text} ({self.source})" if self.source else text
 
     @property
     def _fees(self) -> float:
@@ -30,7 +42,19 @@ class FuturesCosts:
 
 
 # Equity and index futures. Exchange fee is Rs 183 per crore, including the Rs 0.01 IPFT.
-NSE_FUTURES = FuturesCosts(sell_tax=0.0005, exchange_fee=0.0000183)
+NSE_FUTURES = FuturesCosts(
+    sell_tax=0.0005,
+    exchange_fee=0.0000183,
+    name="NSE futures",
+    as_of=date(2026, 12, 20),
+    source="https://zerodha.com/charges/",
+)
 
 # Non-agricultural commodity futures. Use roll_months=2 for contracts such as gold.
-MCX_FUTURES = FuturesCosts(sell_tax=0.0001, exchange_fee=0.000021)
+MCX_FUTURES = FuturesCosts(
+    sell_tax=0.0001,
+    exchange_fee=0.000021,
+    name="MCX futures",
+    as_of=date(2026, 12, 20),
+    source="https://zerodha.com/charges/",
+)
